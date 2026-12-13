@@ -135,7 +135,7 @@ export function forecast(state, attacker, defender, opts = {}) {
   let dmg = attacker.dmg + (opts.bonusDmg || 0) + (aTile.hill ? 1 : 0);
   if (attacker.boss && attacker.hp <= attacker.maxHp / 2) dmg += 3; // enrage
   const counterRange = effectiveRange(state, defender);
-  const canCounter = !opts.noCounter && defender.alive &&
+  const canCounter = !opts.noCounter && defender.alive && !defender.stunned &&
     dist(attacker, defender) <= counterRange && dist(attacker, defender) >= 1;
   return {
     hit, dmgMin: Math.max(1, dmg - 1), dmgMax: dmg + 1, flanked,
@@ -297,12 +297,12 @@ export function advanceTurn(state) {
       unit.poisonTurns--;
       events.push({ type: 'poison', id: unit.id, dmg: 2, x: unit.x, y: unit.y });
       applyDamage(state, unit, 2, events, null);
-      if (!unit.alive) { checkOver(state, events); continue; }
+      if (!unit.alive) { checkOver(state, events); if (state.over) return events; continue; }
     }
     if (terrainAt(state, unit.x, unit.y).ember) {
       events.push({ type: 'ember', id: unit.id, dmg: 2, x: unit.x, y: unit.y });
       applyDamage(state, unit, 2, events, null);
-      if (!unit.alive) { checkOver(state, events); continue; }
+      if (!unit.alive) { checkOver(state, events); if (state.over) return events; continue; }
     }
     if (unit.stunned) {
       unit.stunned = false;

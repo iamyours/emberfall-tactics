@@ -27,6 +27,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('emberfall-' + k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 let starsEarned = store.get('stars', [0, 0, 0, 0]);
+if (!Array.isArray(starsEarned)) starsEarned = [0, 0, 0, 0];
 setMuted(store.get('muted', false));
 
 // --- game state ------------------------------------------------------------
@@ -72,21 +73,24 @@ function startMission(idx, seed = (Date.now() % 100000) + idx * 131) {
 function active() { return activeUnit(state); }
 
 function beginActivation(events) {
-  if (state.over) { finishBattle(); return; }
   const unit = active();
-  if (!unit) { beginActivation(advanceTurn(state)); return; }
-  inspectId = unit.id;
+  if (!state.over && (!unit || !unit.alive)) { beginActivation(advanceTurn(state)); return; }
+  if (unit) inspectId = unit.id;
   intent = enemyIntent(state);
-  if (unit.side === 'enemy') {
-    mode = 'anim';
-    enemyTimer = 0.55;
-  } else {
-    mode = 'move';
-    preMove = null;
-    range = moveRange(state, unit);
-    announce(`${unit.name}'s turn. Click a blue tile to move, or a red-ringed enemy to attack.`);
-  }
-  if (events.length) playEvents(events);
+  const settle = () => {
+    if (state.over) { finishBattle(); return; }
+    if (unit.side === 'enemy') {
+      mode = 'anim';
+      enemyTimer = 0.55;
+    } else {
+      mode = 'move';
+      preMove = null;
+      range = moveRange(state, unit);
+      announce(`${unit.name}'s turn. Click a blue tile to move, or a red-ringed enemy to attack.`);
+    }
+  };
+  if (events.length) { mode = 'anim'; playEvents(events, settle); }
+  else settle();
 }
 
 function afterAction(events) {
@@ -706,7 +710,7 @@ function drawPanel() {
     }
     if (shown.stunned) {
       ctx.fillStyle = '#ffd166'; ctx.font = 'bold 13px system-ui, sans-serif';
-      ctx.fillText('Stunned', PX + 200, BY + 108 + 142);
+      ctx.fillText('Stunned', PX + (shown.poisonTurns > 0 ? 120 : 200), BY + 108 + 142);
     }
   }
 
@@ -835,7 +839,7 @@ function drawBottomBar() {
   bx += bw + 42;
   addButton('undo', bx, y - 14, 104, bh, 'Undo (U)', { disabled: !(playerTurn && mode === 'act' && preMove) });
   bx += 116;
-  addButton('wait', bx, y - 14, 118, bh, 'Wait', { disabled: !playerTurn });
+  addButton('wait', bx, y - 14, 118, bh, 'Wait', { disabled: !playerTurn || mode === 'skill' });
   bx += 130;
   addButton('missions', bx, y - 14, 128, bh, 'Missions', {});
   bx += 140;
@@ -1055,6 +1059,7 @@ canvas.addEventListener('pointermove', (event) => {
 });
 
 canvas.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return;
   unlockAudio();
   const p = toLogical(event);
   pointer.x = p.x; pointer.y = p.y;
@@ -1074,7 +1079,7 @@ function handleButton(id) {
     return;
   }
   if (id === 'missions') { overlay = 'missions'; sfx.click(); return; }
-  if (id === 'close-missions') { overlay = null; sfx.click(); return; }
+  if (id === 'close-missions') { overlay = state.over ? state.over : null; sfx.click(); return; }
   if (id.startsWith('mission-')) { sfx.horn(); startMission(Number(id.slice(8))); return; }
   if (id === 'next') { sfx.horn(); startMission(state.missionIdx + 1); return; }
   if (id === 'replay') { sfx.horn(); startMission(state.missionIdx); return; }
@@ -1090,11 +1095,12 @@ function handleButton(id) {
 }
 
 window.addEventListener('keydown', (event) => {
+  if (event.repeat) return;
   unlockAudio();
   const k = event.key.toLowerCase();
   if (k === 'm') { handleButton('mute'); return; }
   if (overlay) {
-    if (k === 'escape' && overlay === 'missions') overlay = null;
+    if (k === 'escape' && overlay === 'missions') overlay = state.over ? state.over : null;
     return;
   }
   if (!hover) hover = { x: active()?.x ?? 0, y: active()?.y ?? 0 };
